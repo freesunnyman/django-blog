@@ -25,7 +25,13 @@ SECRET_KEY = 'django-insecure-%#@!8fn%h9(coegu26u)iq6y!-i20@g$6944+gd29bv-5(_f_9
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['47.99.128.160','www.hejianxin.net', 'localhost', '127.0.0.1']
+
+# 子路径配置 - 服务器部署时取消注释
+# FORCE_SCRIPT_NAME = '/django'
+
+# 信任代理转发的 HTTPS - 服务器部署时取消注释
+# SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -62,7 +68,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
-                'blog.context_processors.icp_info',
+                'blog.context_processors.site_info',
                 'blog.context_processors.categories',
             ],
         },
@@ -107,7 +113,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'zh-hans'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Shanghai'
 
 USE_I18N = True
 
@@ -117,10 +123,16 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
-STATIC_URL = 'static/'
+# 本地开发用（服务器部署时改为带 /django 前缀的版本）
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# 站点配置
+SITE_NAME = "文档展示"
+SITE_TITLE = "文档展示"
 
 ICP_INFO = "浙ICP备19008827号-1"
 GOV_INFO = "公安网备33011002017082号"

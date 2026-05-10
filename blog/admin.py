@@ -14,7 +14,8 @@ from django import forms
 import markdown as md
 from pypdf import PdfReader
 
-from .models import Post, Category
+from .models import Post, Category, DownloadTask
+from .download_service import start_download, retry_download
 
 
 class PostAdminForm(forms.ModelForm):
@@ -157,6 +158,72 @@ class CategoryAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "created_at")
     search_fields = ("name", "slug", "description")
     prepopulated_fields = {"slug": ("name",)}
+
+
+@admin.register(DownloadTask)
+class DownloadTaskAdmin(admin.ModelAdmin):
+    list_display = ("file_name", "status", "file_size_display", "progress_display", "created_at", "completed_at")
+    list_filter = ("status", "created_at")
+    search_fields = ("url", "file_name")
+    readonly_fields = ("file_size", "downloaded_size", "status", "error_message", "created_at", "completed_at", "file_path")
+    
+    fieldsets = (
+        (None, {"fields": ("url", "file_name", "save_path")}),
+        ("状态信息", {"fields": ("status", "file_size", "downloaded_size", "error_message", "created_at", "completed_at", "file_path")}),
+    )
+    
+    actions = ["start_selected_downloads", "retry_selected_downloads"]
+
+    def file_size_display(self, obj):
+        """格式化显示文件大小"""
+        if obj.file_size:
+            return self._format_size(obj.file_size)
+        return "-"
+    file_size_display.short_description = "文件大小"
+
+    def progress_display(self, obj):
+        """显示下载进度"""
+        if obj.status == DownloadTask.Status.COMPLETED:
+            return "✓ 完成"
+        elif obj.status == DownloadTask.Status.FAILED:
+            return "✗ 失败"
+        elif obj.file_size and obj.file_size > 0:
+            percent = (obj.downloaded_size / obj.file_size) * 100
+            return f"{percent:.1f}%"
+        return "等待中"
+    progress_display.short_description = "进度"
+
+    def _format_size(self, size_bytes: int) -> str:
+        """格式化文件大小"""
+        for unit in ['B', 'KB', 'MB', 'GB']:
+            if size_bytes < 1024:
+                return f"{size_bytes:.1f} {unit}"
+            size_bytes /= 1024
+        return f"{size_bytes:.1f} TB"
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # 新建任务时自动开始下载
+        if not change:
+            start_download(obj)
+
+    def start_selected_downloads(self, request, queryset):
+        """批量开始下载"""
+        count = 0
+        for task in queryset.filter(status=DownloadTask.Status.PENDING):
+            start_download(task)
+            count += 1
+        self.message_user(request, f"已启动 {count} 个下载任务")
+    start_selected_downloads.short_description = "开始选中的下载任务"
+
+    def retry_selected_downloads(self, request, queryset):
+        """批量重试下载"""
+        count = 0
+        for task in queryset.filter(status=DownloadTask.Status.FAILED):
+            retry_download(task)
+            count += 1
+        self.message_user(request, f"已重试 {count} 个下载任务")
+    retry_selected_downloads.short_description = "重试选中的失败任务"
 
 
 @admin.register(Post)

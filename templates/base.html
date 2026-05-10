@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Blog{% endblock %}</title>
-  <meta name="description" content="Django Blog">
+  <title>{% block title %}{{ SITE_TITLE }}{% endblock %}</title>
+  <meta name="description" content="{{ SITE_NAME }}">
   <style>
     :root {
       --vp-c-brand: #5f67ee;
@@ -428,11 +428,11 @@
     }
 
     .icp-info a {
-      color: var(--vp-c-text-3);
+      color: var(--vp-c-text-2);
     }
 
     .icp-info a:hover {
-      color: var(--vp-c-brand);
+      color: var(--vp-c-brand-light);
     }
 
     .back-link {
@@ -487,11 +487,10 @@
   <header class="VPNav">
     <nav class="VPNavBar">
       <div class="VPNavBarTitle">
-        <a href="/" class="title">Django Blog</a>
+        <a href="/" class="title">{{ SITE_NAME }}</a>
       </div>
       <div class="VPNavBarMenu">
-        <a href="/" class="VPNavBarMenuLink">首页</a>
-        
+        <a href="{% url 'blog:chat_page' %}" class="VPNavBarMenuLink">AI 对话</a>
         {% if categories %}
           <div class="VPFlyout" style="position: relative;">
             <button class="VPNavBarMenuLink" style="border: none; background: none; cursor: pointer; font: inherit;" id="category-dropdown-btn">
@@ -537,7 +536,7 @@
   <footer class="VPFooter">
     <div class="container">
       <div class="footer-content">
-        <p>© {% now "Y" %} Django Blog. All rights reserved.</p>
+        <p>© {% now "Y" %} {{ SITE_NAME }}. All rights reserved.</p>
         <div style="display: flex; gap: 24px; justify-content: center; flex-wrap: wrap;">
           {% if ICP_INFO %}
             <div class="icp-info">

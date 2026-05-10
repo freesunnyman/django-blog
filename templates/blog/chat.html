@@ -1,0 +1,582 @@
+{% extends "base.html" %}
+
+{% block title %}AI 对话 - {{ SITE_TITLE }}{% endblock %}
+
+{% block content %}
+<style>
+  .chat-container {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 100px);
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  .chat-header {
+    padding: 20px 0;
+    border-bottom: 1px solid var(--vp-c-border);
+  }
+
+  .chat-header-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .chat-title h1 {
+    font-size: 24px;
+    margin-bottom: 4px;
+    background: linear-gradient(135deg, #1890ff 0%, #722ed1 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .chat-title p {
+    color: var(--vp-c-text-2);
+    font-size: 14px;
+  }
+
+  .chat-options {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .model-select {
+    padding: 8px 16px;
+    border: 1px solid var(--vp-c-border);
+    border-radius: 8px;
+    background: var(--vp-c-bg);
+    color: var(--vp-c-text-1);
+    font-size: 14px;
+    cursor: pointer;
+    outline: none;
+  }
+
+  .model-select:focus {
+    border-color: #1890ff;
+  }
+
+  .option-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--vp-c-text-2);
+  }
+
+  .toggle-switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    background: var(--vp-c-border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.3s;
+  }
+
+  .toggle-switch.active {
+    background: linear-gradient(135deg, #1890ff 0%, #722ed1 100%);
+  }
+
+  .toggle-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    background: white;
+    border-radius: 50%;
+    transition: transform 0.3s;
+  }
+
+  .toggle-switch.active::after {
+    transform: translateX(20px);
+  }
+
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 0;
+  }
+
+  .welcome-message {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--vp-c-text-2);
+  }
+
+  .welcome-icon {
+    font-size: 64px;
+    margin-bottom: 20px;
+  }
+
+  .welcome-message h2 {
+    font-size: 24px;
+    margin-bottom: 12px;
+    color: var(--vp-c-text-1);
+  }
+
+  .chat-message {
+    margin-bottom: 32px;
+    display: flex;
+    gap: 16px;
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .chat-message.user {
+    flex-direction: row-reverse;
+  }
+
+  .chat-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #1890ff 0%, #722ed1 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-weight: 600;
+    flex-shrink: 0;
+    font-size: 18px;
+  }
+
+  .chat-message.user .chat-avatar {
+    background: linear-gradient(135deg, #52c41a 0%, #389e0d 100%);
+  }
+
+  .chat-content {
+    max-width: 80%;
+    padding: 16px 20px;
+    border-radius: 16px;
+    background: var(--vp-c-bg-soft);
+    border: 1px solid var(--vp-c-border);
+    line-height: 1.8;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .thinking-block {
+    background: linear-gradient(135deg, rgba(24, 144, 255, 0.1) 0%, rgba(114, 46, 209, 0.1) 100%);
+    border-left: 3px solid #1890ff;
+    padding: 12px 16px;
+    margin: 8px 0;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--vp-c-text-2);
+  }
+
+  .thinking-label {
+    font-weight: 600;
+    color: #1890ff;
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  .chat-message.user .chat-content {
+    background: linear-gradient(135deg, #1890ff 0%, #722ed1 100%);
+    color: white;
+    border: none;
+  }
+
+  .message-meta {
+    font-size: 12px;
+    color: var(--vp-c-text-3);
+    margin-top: 8px;
+  }
+
+  .chat-input-container {
+    padding: 20px 0;
+    border-top: 1px solid var(--vp-c-border);
+  }
+
+  .chat-input-wrapper {
+    display: flex;
+    gap: 12px;
+    background: var(--vp-c-bg-soft);
+    border: 2px solid var(--vp-c-border);
+    border-radius: 20px;
+    padding: 16px 20px;
+    transition: border-color 0.3s;
+  }
+
+  .chat-input-wrapper:focus-within {
+    border-color: #1890ff;
+  }
+
+  .chat-input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 15px;
+    color: var(--vp-c-text-1);
+    resize: none;
+    min-height: 24px;
+    max-height: 150px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  .chat-send-btn {
+    background: linear-gradient(135deg, #1890ff 0%, #722ed1 100%);
+    color: white;
+    border: none;
+    padding: 12px 28px;
+    border-radius: 12px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .chat-send-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(24, 144, 255, 0.4);
+  }
+
+  .chat-send-btn:disabled {
+    background: var(--vp-c-text-3);
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  .typing-indicator {
+    display: flex;
+    gap: 6px;
+    padding: 16px 20px;
+  }
+
+  .typing-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--vp-c-text-2);
+    animation: typing 1.4s infinite;
+  }
+
+  .typing-dot:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+
+  .typing-dot:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+
+  @keyframes typing {
+    0%, 60%, 100% {
+      transform: translateY(0);
+    }
+    30% {
+      transform: translateY(-10px);
+    }
+  }
+
+  /* 滚动条美化 */
+  .chat-messages::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .chat-messages::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .chat-messages::-webkit-scrollbar-thumb {
+    background: var(--vp-c-text-3);
+    border-radius: 3px;
+  }
+
+  .chat-messages::-webkit-scrollbar-thumb:hover {
+    background: var(--vp-c-text-2);
+  }
+
+  @media (max-width: 768px) {
+    .chat-header-content {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+</style>
+
+<div class="chat-container">
+  <div class="chat-header">
+    <div class="chat-header-content">
+      <div class="chat-title">
+        <h1>🤖 AI 智能助手</h1>
+        <p>选择模型开始对话</p>
+      </div>
+      <div class="chat-options">
+        <select id="model-select" class="model-select">
+          {% for model in available_models %}
+          <option value="{{ model }}" {% if model == default_model %}selected{% endif %}>{{ model }}</option>
+          {% endfor %}
+        </select>
+        <div class="option-toggle">
+          <span>🧠 思考</span>
+          <div id="toggle-thinking" class="toggle-switch"></div>
+        </div>
+        <div class="option-toggle">
+          <span>🔍 搜索</span>
+          <div id="toggle-search" class="toggle-switch"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chat-messages" id="chat-messages">
+    <div class="welcome-message" id="welcome-message">
+      <div class="welcome-icon">👋</div>
+      <h2>你好！我是你的 AI 助手</h2>
+      <p>选择模型并在下方输入问题开始对话</p>
+    </div>
+  </div>
+
+  <div class="chat-input-container">
+    <div class="chat-input-wrapper">
+      <textarea id="chat-input" class="chat-input" placeholder="请输入你的问题... (Shift+Enter 换行)" rows="1"></textarea>
+      <button id="send-btn" class="chat-send-btn">发送</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let messages = [];
+  let enableThinking = false;
+  let enableSearch = false;
+  let abortController = null;
+
+  const chatMessages = document.getElementById('chat-messages');
+  const chatInput = document.getElementById('chat-input');
+  const sendBtn = document.getElementById('send-btn');
+  const welcomeMsg = document.getElementById('welcome-message');
+  const modelSelect = document.getElementById('model-select');
+  const toggleThinking = document.getElementById('toggle-thinking');
+  const toggleSearch = document.getElementById('toggle-search');
+
+  // 获取当前选中的模型
+  function getCurrentModel() {
+    return modelSelect.value;
+  }
+
+  // 切换开关
+  toggleThinking.addEventListener('click', () => {
+    enableThinking = !enableThinking;
+    toggleThinking.classList.toggle('active', enableThinking);
+  });
+
+  toggleSearch.addEventListener('click', () => {
+    enableSearch = !enableSearch;
+    toggleSearch.classList.toggle('active', enableSearch);
+  });
+
+  function addMessage(role, content, isTyping = false, modelName = null) {
+    if (welcomeMsg) {
+      welcomeMsg.remove();
+    }
+
+    const msgDiv = document.createElement('div');
+    msgDiv.className = `chat-message ${role}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'chat-avatar';
+    avatar.textContent = role === 'user' ? '👤' : '🤖';
+
+    const wrapper = document.createElement('div');
+    const contentDiv = document.createElement('div');
+    contentDiv.className = 'chat-content';
+
+    if (isTyping) {
+      contentDiv.innerHTML = `
+        <div class="typing-indicator">
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+        </div>
+      `;
+      contentDiv.id = 'typing-message';
+    } else {
+      contentDiv.textContent = content;
+    }
+
+    wrapper.appendChild(contentDiv);
+
+    if (modelName && role === 'assistant') {
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'message-meta';
+      metaDiv.textContent = `模型: ${modelName}`;
+      wrapper.appendChild(metaDiv);
+    }
+
+    msgDiv.appendChild(avatar);
+    msgDiv.appendChild(wrapper);
+    chatMessages.appendChild(msgDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+
+    if (!isTyping) {
+      messages.push({ role, content });
+    }
+
+    return { msgDiv, contentDiv };
+  }
+
+  function removeTyping() {
+    const typing = document.getElementById('typing-message');
+    if (typing && typing.parentElement && typing.parentElement.parentElement) {
+      typing.parentElement.parentElement.remove();
+    }
+  }
+
+  // 自动调整 textarea 高度
+  chatInput.addEventListener('input', function() {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 150) + 'px';
+  });
+
+  async function sendMessage() {
+    const input = chatInput.value.trim();
+    if (!input) return;
+
+    if (abortController) {
+      abortController.abort();
+    }
+
+    addMessage('user', input);
+    chatInput.value = '';
+    chatInput.style.height = 'auto';
+    sendBtn.disabled = true;
+
+    addMessage('assistant', '', true);
+
+    const currentModel = getCurrentModel();
+
+    try {
+      abortController = new AbortController();
+      
+      const response = await fetch('/chat/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: messages,
+          input: input,
+          model: currentModel,
+          enable_thinking: enableThinking,
+          enable_search: enableSearch
+        }),
+        signal: abortController.signal
+      });
+
+      removeTyping();
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const { contentDiv } = addMessage('assistant', '', false, currentModel);
+      let fullContent = '';
+      let inThinking = false;
+      let thinkingContent = '';
+      let finalContent = '';
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      function renderContent() {
+        let html = '';
+        if (thinkingContent) {
+          html += `<div class="thinking-block"><span class="thinking-label">🧠 思考过程</span>${thinkingContent}</div>`;
+        }
+        if (finalContent) {
+          html += finalContent;
+        }
+        if (html) {
+          contentDiv.innerHTML = html;
+        } else {
+          contentDiv.textContent = fullContent;
+        }
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const dataStr = line.slice(6);
+            try {
+              const data = JSON.parse(dataStr);
+              
+              if (data.error) {
+                contentDiv.textContent = '出错了: ' + data.error;
+                break;
+              }
+              
+              if (data.content) {
+                fullContent += data.content;
+                
+                let temp = fullContent;
+                let newThinking = '';
+                let newFinal = '';
+                
+                const thinkStart = temp.indexOf('<think>');
+                const thinkEnd = temp.indexOf('</think>');
+                
+                if (thinkStart !== -1) {
+                  if (thinkEnd !== -1) {
+                    newThinking = temp.slice(thinkStart + 7, thinkEnd).trim();
+                    newFinal = temp.slice(thinkEnd + 8).trim();
+                  } else {
+                    newThinking = temp.slice(thinkStart + 7).trim();
+                  }
+                } else {
+                  newFinal = temp.trim();
+                }
+                
+                thinkingContent = newThinking;
+                finalContent = newFinal;
+                renderContent();
+              }
+            } catch (e) {
+              continue;
+            }
+          }
+        }
+      }
+
+      messages.push({ role: 'assistant', content: fullContent });
+
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        removeTyping();
+        addMessage('assistant', '网络错误: ' + err);
+      }
+    } finally {
+      abortController = null;
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  sendBtn.addEventListener('click', sendMessage);
+
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  chatInput.focus();
+</script>
+{% endblock %}

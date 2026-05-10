@@ -79,3 +79,88 @@ class Post(models.Model):
                 i += 1
             self.slug = slug
         super().save(*args, **kwargs)
+
+
+class Script(models.Model):
+    """Python脚本模型"""
+    title = models.CharField("脚本名称", max_length=200)
+    slug = models.SlugField("URL标识", max_length=220, unique=True, blank=True)
+    content = models.TextField("Python代码", default="#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\n")
+    description = models.TextField("描述", blank=True)
+    created_at = models.DateTimeField("创建时间", default=timezone.now, editable=False)
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name = "脚本"
+        verbose_name_plural = "脚本"
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.title) or "script"
+            slug = base
+            i = 2
+            while Script.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base}-{i}"
+                i += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+
+class DownloadTask(models.Model):
+    """下载任务模型"""
+    class Status(models.TextChoices):
+        PENDING = "pending", "等待中"
+        DOWNLOADING = "downloading", "下载中"
+        COMPLETED = "completed", "已完成"
+        FAILED = "failed", "失败"
+
+    url = models.URLField("下载链接", max_length=500)
+    file_name = models.CharField("文件名", max_length=255, blank=True)
+    file_path = models.FileField("文件路径", upload_to="downloads/", blank=True, null=True)
+    file_size = models.BigIntegerField("文件大小(字节)", null=True, blank=True)
+    downloaded_size = models.BigIntegerField("已下载(字节)", default=0)
+    status = models.CharField(
+        "状态",
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True
+    )
+    error_message = models.TextField("错误信息", blank=True)
+    save_path = models.CharField("保存子目录", max_length=200, blank=True, help_text="例如: software/, images/")
+    created_at = models.DateTimeField("创建时间", default=timezone.now, editable=False)
+    completed_at = models.DateTimeField("完成时间", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "下载任务"
+        verbose_name_plural = "下载任务"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.file_name or self.url[:50]}"
+
+    def get_file_extension(self) -> str:
+        """获取文件扩展名"""
+        import os
+        from urllib.parse import urlparse
+        
+        if self.file_name:
+            return os.path.splitext(self.file_name)[1]
+        
+        parsed = urlparse(self.url)
+        return os.path.splitext(os.path.basename(parsed.path))[1]
+
+    def get_default_filename(self) -> str:
+        """从URL获取默认文件名"""
+        from urllib.parse import urlparse
+        import os
+        
+        parsed = urlparse(self.url)
+        filename = os.path.basename(parsed.path)
+        if not filename or '.' not in filename:
+            filename = f"download_{self.id or 'unknown'}{self.get_file_extension() or '.bin'}"
+        return filename

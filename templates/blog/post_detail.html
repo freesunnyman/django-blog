@@ -15,10 +15,6 @@
       <span>{{ post.created_at|date:"Y-m-d H:i" }}</span>
       <span>·</span>
       <span>{{ post.get_source_type_display }}</span>
-      {% if post.source_file %}
-        <span>·</span>
-        <a href="{{ post.source_file.url }}">下载原文件</a>
-      {% endif %}
     </div>
   </div>
 
