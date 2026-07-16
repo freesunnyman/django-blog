@@ -14,7 +14,7 @@ from django import forms
 import markdown as md
 from pypdf import PdfReader
 
-from .models import Post, Category, DownloadTask
+from .models import Post, Category, DownloadTask, ChatSession, ChatMessage
 from .download_service import start_download, retry_download
 
 
@@ -281,3 +281,30 @@ class PostAdmin(admin.ModelAdmin):
                 raise ValidationError("仅支持上传 .md/.markdown 或 .pdf 文件")
 
         super().save_model(request, obj, form, change)
+
+
+class ChatMessageInline(admin.TabularInline):
+    model = ChatMessage
+    extra = 0
+    readonly_fields = ("role", "content", "created_at")
+
+
+@admin.register(ChatSession)
+class ChatSessionAdmin(admin.ModelAdmin):
+    list_display = ("title", "session_id", "model_name", "created_at", "updated_at")
+    list_filter = ("model_name", "created_at", "updated_at")
+    search_fields = ("title", "session_id")
+    readonly_fields = ("session_id", "created_at", "updated_at")
+    inlines = [ChatMessageInline]
+
+
+@admin.register(ChatMessage)
+class ChatMessageAdmin(admin.ModelAdmin):
+    list_display = ("session", "role", "content_short", "created_at")
+    list_filter = ("role", "created_at")
+    search_fields = ("content",)
+    readonly_fields = ("created_at",)
+
+    def content_short(self, obj):
+        return obj.content[:50] + "..." if len(obj.content) > 50 else obj.content
+    content_short.short_description = "内容"

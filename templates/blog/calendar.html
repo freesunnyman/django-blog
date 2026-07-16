@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+
+{% block title %}万年历 - {{ year }}年{{ month }}月{% endblock %}
+
+{% block content %}
+<style>
+  .cal-header {
+    text-align: center;
+    padding: 24px 0 16px;
+  }
+  .cal-header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    background: linear-gradient(120deg, var(--vp-c-brand) 0%, var(--vp-c-brand-lighter) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 6px;
+  }
+  .cal-header .sub {
+    font-size: 13px;
+    color: var(--vp-c-text-3);
+  }
+
+  .cal-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin: 16px 0;
+  }
+  .cal-nav a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--vp-c-bg);
+    color: var(--vp-c-brand);
+    text-decoration: none;
+    font-size: 18px;
+    border: 1px solid var(--vp-c-border);
+    transition: all 0.2s;
+  }
+  .cal-nav a:hover {
+    background: var(--vp-c-brand);
+    color: white;
+  }
+  .cal-nav .title {
+    font-size: 20px;
+    font-weight: 600;
+    min-width: 200px;
+    text-align: center;
+    color: var(--vp-c-text-1);
+  }
+  .cal-nav .gz {
+    font-size: 13px;
+    color: var(--vp-c-text-3);
+    margin-left: 6px;
+    font-weight: 400;
+  }
+
+  .cal-card {
+    background: var(--vp-c-bg);
+    border: 1px solid var(--vp-c-border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+  .cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+  }
+  .cal-head {
+    background: var(--vp-c-bg-soft);
+    padding: 10px 4px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--vp-c-text-2);
+    border-bottom: 1px solid var(--vp-c-border);
+  }
+  .cal-head:nth-child(7n+6), .cal-head:nth-child(7n) {
+    color: #e53935;
+  }
+  .cell {
+    border: 1px solid var(--vp-c-divider);
+    padding: 6px 5px;
+    min-height: 88px;
+    position: relative;
+    transition: background 0.15s;
+    cursor: default;
+  }
+  .cell:hover {
+    background: var(--vp-c-bg-soft);
+  }
+  .cell.empty {
+    background: var(--vp-c-bg-alt);
+  }
+  .cell.today {
+    background: rgba(95, 103, 238, 0.08);
+    border-color: var(--vp-c-brand-lighter);
+  }
+  .cell .solar {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--vp-c-text-1);
+  }
+  .cell .lunar {
+    font-size: 11px;
+    color: var(--vp-c-text-3);
+    margin-top: 1px;
+  }
+  .cell .holiday-text {
+    font-size: 11px;
+    color: #e53935;
+    font-weight: 600;
+  }
+  .cell .yj {
+    font-size: 10px;
+    margin-top: 2px;
+    line-height: 1.4;
+  }
+  .cell .yi {
+    color: #2e7d32;
+  }
+  .cell .ji {
+    color: #c62828;
+  }
+  .cell.weekend .solar {
+    color: #e53935;
+  }
+
+  .convert-card {
+    background: var(--vp-c-bg);
+    border: 1px solid var(--vp-c-border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .convert-card h2 {
+    font-size: 16px;
+    margin-bottom: 14px;
+    color: var(--vp-c-brand);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .form-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .form-row label {
+    font-size: 14px;
+    color: var(--vp-c-text-2);
+  }
+  .form-row input {
+    padding: 8px 12px;
+    border: 1px solid var(--vp-c-border);
+    border-radius: 8px;
+    font-size: 14px;
+    width: 90px;
+    background: var(--vp-c-bg);
+    color: var(--vp-c-text-1);
+  }
+  .form-row input:focus {
+    outline: none;
+    border-color: var(--vp-c-brand);
+  }
+  .btn {
+    padding: 8px 20px;
+    background: var(--vp-c-brand);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .btn:hover {
+    background: var(--vp-c-brand-light);
+  }
+  .result {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--vp-c-bg-soft);
+    border-radius: 8px;
+    border-left: 4px solid var(--vp-c-brand);
+  }
+  .result .row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 14px;
+  }
+  .result .label {
+    color: var(--vp-c-text-3);
+    min-width: 60px;
+  }
+  .result .value {
+    font-weight: 600;
+    color: var(--vp-c-text-1);
+  }
+  .result .error {
+    color: #e53935;
+  }
+
+  .sub-card {
+    background: var(--vp-c-bg);
+    border: 1px solid var(--vp-c-border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .sub-card h2 {
+    font-size: 16px;
+    margin-bottom: 12px;
+    color: var(--vp-c-brand);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sub-url {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .sub-url code {
+    background: var(--vp-c-bg-soft);
+    padding: 6px 12px;
+    border-radius: 6px;
+    flex: 1;
+    font-family: var(--vp-font-family-mono);
+    font-size: 12px;
+    word-break: break-all;
+    color: var(--vp-c-text-1);
+  }
+  .sub-url button {
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+  .tip {
+    font-size: 12px;
+    color: var(--vp-c-text-3);
+    margin-top: 8px;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 640px) {
+    .cell { min-height: 70px; padding: 4px 3px; }
+    .cell .solar { font-size: 15px; }
+    .cell .lunar, .cell .holiday-text { font-size: 10px; }
+    .cell .yj { display: none; }
+  }
+</style>
+
+<div class="cal-header">
+  <h1>万 年 历</h1>
+  <div class="sub">农历 · 公历 · 宜忌 · 节日 · Apple Calendar 订阅</div>
+</div>
+
+<!-- 月份导航 -->
+<div class="cal-nav">
+  <a href="?year={{ prev_y }}&month={{ prev_m }}" title="上一月">‹</a>
+  <div class="title">{{ year }}年{{ month }}月<span class="gz">{{ year_gz }}年</span></div>
+  <a href="?year={{ next_y }}&month={{ next_m }}" title="下一月">›</a>
+</div>
+
+<!-- 日历网格 -->
+<div class="cal-card">
+  <div class="cal-grid">
+    {% for wd in weekdays %}
+    <div class="cal-head">周{{ wd }}</div>
+    {% endfor %}
+    {% for row in rows %}
+      {% for cell in row %}
+        {% if cell is None %}
+          <div class="cell empty"></div>
+        {% else %}
+          <div class="cell{% if cell.is_today %} today{% endif %}{% if cell.weekday >= 5 %} weekend{% endif %}">
+            <div class="solar">{{ cell.day }}</div>
+            {% if cell.holiday %}
+              <div class="holiday-text">{{ cell.holiday }}</div>
+            {% else %}
+              <div class="lunar">{{ cell.lunar_day }}</div>
+            {% endif %}
+            <div class="yj">
+              {% if cell.yi %}<span class="yi">宜{{ cell.yi|join:'·' }}</span>{% endif %}
+              {% if cell.ji %}<br><span class="ji">忌{{ cell.ji|join:'·' }}</span>{% endif %}
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+<!-- 农历/公历转换 -->
+<div class="convert-card" id="convert">
+  <h2>📅 农历 / 公历查询</h2>
+  <div class="form-row">
+    <label>公历</label>
+    <input type="number" id="conv-year" placeholder="年" value="{{ today.year }}" min="1900" max="2100">
+    <input type="number" id="conv-month" placeholder="月" value="{{ today.month }}" min="1" max="12">
+    <input type="number" id="conv-day" placeholder="日" value="{{ today.day }}" min="1" max="31">
+    <button class="btn" onclick="doConvert()">查询</button>
+  </div>
+  <div id="convert-result"></div>
+</div>
+
+<!-- Apple Calendar 订阅 -->
+<div class="sub-card">
+  <h2>🔗 Apple Calendar 订阅</h2>
+  <p style="font-size:13px;color:var(--vp-c-text-2);margin-bottom:12px;">在 Apple 日历中选择「文件 → 新建日历订阅」，粘贴以下 URL：</p>
+  <div class="sub-url">
+    <strong style="min-width:80px;font-size:12px;">全部节日</strong>
+    <code id="url1">{{ request.scheme }}://{{ request.get_host }}{% url 'blog:calendar_ics' %}</code>
+    <button class="btn" onclick="copyUrl('url1')" style="padding:4px 10px;font-size:12px;">复制</button>
+  </div>
+  <div class="tip">
+    💡 提示：订阅后日历会自动更新，包含每日宜忌信息。
+  </div>
+</div>
+
+<script>
+function doConvert() {
+  const y = document.getElementById('conv-year').value;
+  const m = document.getElementById('conv-month').value;
+  const d = document.getElementById('conv-day').value;
+  const resultDiv = document.getElementById('convert-result');
+  resultDiv.innerHTML = '<div style="color:var(--vp-c-text-3);font-size:14px;">查询中...</div>';
+
+  fetch(`{% url 'blog:calendar_convert_api' %}?year=${y}&month=${m}&day=${d}`)
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        resultDiv.innerHTML = `
+          <div class="result">
+            <div class="row"><span class="label">公历</span><span class="value">${data.solar}</span></div>
+            <div class="row"><span class="label">农历</span><span class="value">${data.lunar}</span></div>
+            <div class="row"><span class="label">干支</span><span class="value">${data.ganzhi}</span></div>
+            <div class="row"><span class="label">节日</span><span class="value">${data.holiday}</span></div>
+          </div>
+        `;
+      } else {
+        resultDiv.innerHTML = `<div class="result"><div class="row"><span class="error">${data.error}</span></div></div>`;
+      }
+    })
+    .catch(e => {
+      resultDiv.innerHTML = `<div class="result"><div class="row"><span class="error">查询失败: ${e.message}</span></div></div>`;
+    });
+}
+
+function copyUrl(id) {
+  const text = document.getElementById(id).textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = event.target;
+    btn.textContent = '已复制';
+    setTimeout(() => btn.textContent = '复制', 1500);
+  });
+}
+</script>
+{% endblock %}

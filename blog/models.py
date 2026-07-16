@@ -164,3 +164,42 @@ class DownloadTask(models.Model):
         if not filename or '.' not in filename:
             filename = f"download_{self.id or 'unknown'}{self.get_file_extension() or '.bin'}"
         return filename
+
+
+class ChatSession(models.Model):
+    """聊天会话"""
+    title = models.CharField("会话标题", max_length=200, default="新对话")
+    session_id = models.CharField("会话ID", max_length=100, unique=True, db_index=True)
+    model_name = models.CharField("使用模型", max_length=100, blank=True)
+    created_at = models.DateTimeField("创建时间", default=timezone.now, editable=False)
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name = "聊天会话"
+        verbose_name_plural = "聊天会话"
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.session_id[:8]})"
+
+    def save(self, *args, **kwargs):
+        if not self.session_id:
+            import uuid
+            self.session_id = str(uuid.uuid4())
+        super().save(*args, **kwargs)
+
+
+class ChatMessage(models.Model):
+    """聊天消息"""
+    session = models.ForeignKey(ChatSession, on_delete=models.CASCADE, related_name="messages")
+    role = models.CharField("角色", max_length=20, choices=[("user", "用户"), ("assistant", "助手")])
+    content = models.TextField("内容")
+    created_at = models.DateTimeField("创建时间", default=timezone.now, editable=False)
+
+    class Meta:
+        verbose_name = "聊天消息"
+        verbose_name_plural = "聊天消息"
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.role}: {self.content[:30]}..."

@@ -490,6 +490,7 @@
         <a href="/" class="title">{{ SITE_NAME }}</a>
       </div>
       <div class="VPNavBarMenu">
+        <a href="{% url 'blog:calendar_page' %}" class="VPNavBarMenuLink">万年历</a>
         <a href="{% url 'blog:chat_page' %}" class="VPNavBarMenuLink">AI 对话</a>
         {% if categories %}
           <div class="VPFlyout" style="position: relative;">
