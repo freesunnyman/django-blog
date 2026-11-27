@@ -1,237 +1,299 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Python 脚本编辑器</title>
-    <link href="https://cdn.bootcdn.net/ajax/libs/tailwindcss/3.4.1/tailwind.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/codemirror.min.css">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/theme/monokai.min.css">
-    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
-    <style>
-        .CodeMirror {
-            height: calc(100vh - 280px);
-            font-size: 14px;
-        }
-        .sidebar-item.active {
-            background-color: #3b82f6;
-            color: white;
-        }
-    </style>
-</head>
-<body class="bg-gray-100">
-    <div class="flex h-screen">
-        <!-- 左侧脚本列表 -->
-        <div class="w-64 bg-white shadow-lg flex flex-col">
-            <div class="p-4 border-b">
-                <h1 class="text-xl font-bold text-gray-800">📝 Python 脚本</h1>
-            </div>
-            <div class="p-4">
-                <button onclick="newScript()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-lg transition">
-                    + 新建脚本
-                </button>
-            </div>
-            <div class="flex-1 overflow-y-auto px-2">
-                {% for s in scripts %}
-                <div class="sidebar-item p-3 rounded-lg cursor-pointer mb-2 hover:bg-gray-100 transition {% if script and script.slug == s.slug %}active{% endif %}"
-                     onclick="loadScript('{{ s.slug }}')">
-                    <div class="font-medium text-sm truncate">{{ s.title }}</div>
-                    <div class="text-xs text-gray-500 mt-1">{{ s.updated_at|date:"Y-m-d H:i" }}</div>
-                </div>
-                {% empty %}
-                <div class="text-center text-gray-400 py-8">暂无脚本</div>
-                {% endfor %}
-            </div>
+{% extends "base.html" %}
+
+{% block title %}Python 脚本编辑器 - {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<link href="https://cdn.bootcdn.net/ajax/libs/tailwindcss/3.4.1/tailwind.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/theme/monokai.min.css">
+<script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<style>
+    body {
+        background: #f3f4f6;
+    }
+    .script-editor-wrap {
+        height: calc(100vh - 140px);
+        min-height: 560px;
+    }
+    .CodeMirror {
+        height: 100%;
+        font-size: 14px;
+    }
+    .sidebar-item.active {
+        background-color: var(--vp-c-brand);
+        color: white;
+    }
+    .sidebar-item.active .text-gray-500 {
+        color: rgba(255,255,255,0.85) !important;
+    }
+</style>
+
+<div class="flex gap-4 script-editor-wrap">
+    <!-- 左侧脚本列表 -->
+    <div class="w-64 bg-white shadow rounded-xl flex flex-col overflow-hidden">
+        <div class="p-4 border-b border-gray-200">
+            <h1 class="text-xl font-bold text-gray-800">📝 Python 脚本</h1>
         </div>
-
-        <!-- 右侧编辑器 -->
-        <div class="flex-1 flex flex-col">
-            <!-- 工具栏 -->
-            <div class="bg-white shadow p-4 flex items-center justify-between">
-                <div class="flex items-center gap-4 flex-1">
-                    <input type="text" id="scriptTitle" placeholder="脚本名称" 
-                           class="flex-1 max-w-md px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                           value="{{ script.title|default:'' }}">
-                </div>
-                <div class="flex items-center gap-2">
-                    <button onclick="saveScript()" class="bg-green-500 hover:bg-green-600 text-white py-2 px-6 rounded-lg transition font-medium">
-                        💾 保存
-                    </button>
-                    {% if script %}
-                    <button onclick="deleteScript()" class="bg-red-500 hover:bg-red-600 text-white py-2 px-4 rounded-lg transition">
-                        🗑️ 删除
-                    </button>
-                    {% endif %}
-                </div>
+        <div class="p-4">
+            <button onclick="newScript()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-lg transition">
+                + 新建脚本
+            </button>
+        </div>
+        <div class="flex-1 overflow-y-auto px-2 pb-3">
+            {% for s in scripts %}
+            <div class="sidebar-item p-3 rounded-lg cursor-pointer mb-2 hover:bg-gray-100 transition {% if script and script.slug == s.slug %}active{% endif %}"
+                 onclick="loadScript('{{ s.slug }}', this)">
+                <div class="font-medium text-sm truncate">{{ s.title }}</div>
+                <div class="text-xs text-gray-500 mt-1">{{ s.updated_at|date:"Y-m-d H:i" }}</div>
             </div>
-
-            <!-- 描述栏 -->
-            <div class="bg-white border-b px-4 py-2">
-                <input type="text" id="scriptDescription" placeholder="脚本描述（可选）"
-                       class="w-full px-3 py-1 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                       value="{{ script.description|default:'' }}">
-            </div>
-
-            <!-- 代码编辑器 -->
-            <div class="flex-1 p-4">
-                <textarea id="codeEditor">{{ script.content|default:'' }}</textarea>
-            </div>
-
-            <!-- 状态提示 -->
-            <div id="statusBar" class="bg-white border-t px-4 py-2 text-sm text-gray-600 text-center hidden">
-            </div>
+            {% empty %}
+            <div class="text-center text-gray-400 py-8">暂无脚本</div>
+            {% endfor %}
         </div>
     </div>
 
-    <script>
-        // 初始化 CodeMirror
-        const editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
-            mode: 'python',
-            theme: 'monokai',
-            lineNumbers: true,
-            indentUnit: 4,
-            tabSize: 4,
-            indentWithTabs: false,
-            lineWrapping: true,
-            extraKeys: {
-                'Ctrl-S': function(cm) { saveScript(); },
-                'Cmd-S': function(cm) { saveScript(); }
-            }
-        });
+    <!-- 右侧编辑器 -->
+    <div class="flex-1 flex flex-col bg-white shadow rounded-xl overflow-hidden">
+        <!-- 工具栏 -->
+        <div class="p-4 border-b border-gray-200 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4 flex-1 min-w-0">
+                <input type="text" id="scriptTitle" placeholder="脚本名称"
+                       class="flex-1 max-w-md px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                       value="{{ script.title|default:'' }}">
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <button onclick="copyScript()" class="bg-gray-500 hover:bg-gray-600 text-white py-2 px-4 rounded-lg transition font-medium">
+                    📋 复制
+                </button>
+                <button onclick="saveScript()" class="bg-green-500 hover:bg-green-600 text-white py-2 px-6 rounded-lg transition font-medium">
+                    💾 保存
+                </button>
+                {% if script %}
+                <button onclick="deleteScript()" class="bg-red-500 hover:bg-red-600 text-white py-2 px-4 rounded-lg transition">
+                    🗑️ 删除
+                </button>
+                {% endif %}
+            </div>
+        </div>
 
-        let currentScriptId = {{ script.id|default:'null' }};
-        let currentScriptSlug = '{{ script.slug|default:'' }}';
+        <!-- 描述栏 -->
+        <div class="border-b border-gray-200 px-4 py-2">
+            <input type="text" id="scriptDescription" placeholder="脚本描述（可选）"
+                   class="w-full px-3 py-1 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                   value="{{ script.description|default:'' }}">
+        </div>
 
-        function showStatus(message, isError = false) {
-            const statusBar = document.getElementById('statusBar');
-            statusBar.textContent = message;
-            statusBar.className = `px-4 py-2 text-sm text-center ${isError ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
-            statusBar.classList.remove('hidden');
-            setTimeout(() => statusBar.classList.add('hidden'), 3000);
+        <!-- 代码编辑器 -->
+        <div class="flex-1 p-4 overflow-hidden relative" id="editorWrap">
+            <button type="button" id="copyCodeBtn" onclick="copyScript()" title="一键复制代码"
+                    style="position:absolute;top:16px;right:24px;z-index:10;background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;backdrop-filter:blur(4px);transition:background .2s;"
+                    onmouseover="this.style.background='rgba(0,0,0,0.75)'" onmouseout="this.style.background='rgba(0,0,0,0.55)'">📋 复制代码</button>
+            <textarea id="codeEditor">{{ script.content|default:'' }}</textarea>
+        </div>
+
+        <!-- 状态提示 -->
+        <div id="statusBar" class="border-t border-gray-200 px-4 py-2 text-sm text-gray-600 text-center hidden">
+        </div>
+    </div>
+</div>
+
+<script>
+    // URL 由 Django 反向解析生成，自动适配 FORCE_SCRIPT_NAME 前缀
+    const URL_SCRIPT_LIST = "{% url 'blog:script_list' %}";
+    const URL_SCRIPT_NEW = "{% url 'blog:script_new' %}";
+    const URL_SCRIPT_LOAD = "{% url 'blog:script_load' slug='__SLUG__' %}";
+    const URL_SCRIPT_SAVE = "{% url 'blog:script_save' %}";
+    const URL_SCRIPT_DELETE = "{% url 'blog:script_delete' %}";
+
+    function loadUrl(name, slug) {
+        if (name === 'load') return URL_SCRIPT_LOAD.replace('__SLUG__', encodeURIComponent(slug));
+        if (name === 'edit') return URL_SCRIPT_NEW + 'edit/' + encodeURIComponent(slug) + '/';
+        return '';
+    }
+
+    // 初始化 CodeMirror
+    const editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+        mode: 'python',
+        theme: 'monokai',
+        lineNumbers: true,
+        indentUnit: 4,
+        tabSize: 4,
+        indentWithTabs: false,
+        lineWrapping: true,
+        extraKeys: {
+            'Ctrl-S': function(cm) { saveScript(); },
+            'Cmd-S': function(cm) { saveScript(); }
         }
+    });
 
-        function newScript() {
-            currentScriptId = null;
-            currentScriptSlug = '';
-            document.getElementById('scriptTitle').value = '';
-            document.getElementById('scriptDescription').value = '';
-            editor.setValue('#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\n');
-            document.querySelectorAll('.sidebar-item').forEach(item => item.classList.remove('active'));
-            window.history.pushState({}, '', './');
-            showStatus('已创建新脚本');
-        }
+    let currentScriptId = {{ script.id|default:'null' }};
+    let currentScriptSlug = '{{ script.slug|default:'' }}';
 
-        function loadScript(slug) {
-            fetch(`../api/scripts/load/${slug}/`)
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        currentScriptId = data.script.id;
-                        currentScriptSlug = data.script.slug;
-                        document.getElementById('scriptTitle').value = data.script.title;
-                        document.getElementById('scriptDescription').value = data.script.description || '';
-                        editor.setValue(data.script.content);
-                        
-                        document.querySelectorAll('.sidebar-item').forEach(item => item.classList.remove('active'));
-                        event.currentTarget.classList.add('active');
-                        
-                        window.history.pushState({}, '', `/django/scripts/edit/${slug}/`);
-                        showStatus('脚本加载成功');
-                    } else {
-                        showStatus('加载失败: ' + data.error, true);
-                    }
-                })
-                .catch(error => {
-                    showStatus('加载失败: ' + error.message, true);
-                });
-        }
+    function showStatus(message, isError = false) {
+        const statusBar = document.getElementById('statusBar');
+        statusBar.textContent = message;
+        statusBar.className = `border-t border-gray-200 px-4 py-2 text-sm text-center ${isError ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+        statusBar.classList.remove('hidden');
+        setTimeout(() => statusBar.classList.add('hidden'), 3000);
+    }
 
-        function saveScript() {
-            const title = document.getElementById('scriptTitle').value.trim();
-            const content = editor.getValue();
-            const description = document.getElementById('scriptDescription').value.trim();
+    function newScript() {
+        currentScriptId = null;
+        currentScriptSlug = '';
+        document.getElementById('scriptTitle').value = '';
+        document.getElementById('scriptDescription').value = '';
+        editor.setValue('#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\n');
+        document.querySelectorAll('.sidebar-item').forEach(item => item.classList.remove('active'));
+        window.history.pushState({}, '', URL_SCRIPT_NEW);
+        showStatus('已创建新脚本');
+    }
 
-            if (!title) {
-                showStatus('请输入脚本名称', true);
-                return;
-            }
-
-            fetch('../api/scripts/save/', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCSRFToken()
-                },
-                body: JSON.stringify({
-                    id: currentScriptId,
-                    title: title,
-                    content: content,
-                    description: description
-                })
-            })
+    function loadScript(slug, el) {
+        fetch(loadUrl('load', slug))
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
                     currentScriptId = data.script.id;
                     currentScriptSlug = data.script.slug;
-                    window.history.pushState({}, '', `edit/${data.script.slug}/`);
-                    showStatus('保存成功！');
-                    
-                    setTimeout(() => location.reload(), 500);
+                    document.getElementById('scriptTitle').value = data.script.title;
+                    document.getElementById('scriptDescription').value = data.script.description || '';
+                    editor.setValue(data.script.content);
+
+                    document.querySelectorAll('.sidebar-item').forEach(item => item.classList.remove('active'));
+                    if (el) el.classList.add('active');
+
+                    window.history.pushState({}, '', loadUrl('edit', slug));
+                    showStatus('脚本加载成功');
                 } else {
-                    showStatus('保存失败: ' + data.error, true);
+                    showStatus('加载失败: ' + data.error, true);
                 }
             })
             .catch(error => {
-                showStatus('保存失败: ' + error.message, true);
+                showStatus('加载失败: ' + error.message, true);
             });
+    }
+
+    function copyScript() {
+        const content = editor.getValue();
+        if (!content) {
+            showStatus('没有可复制的代码', true);
+            return;
         }
 
-        function deleteScript() {
-            if (!currentScriptId) return;
-            if (!confirm('确定要删除这个脚本吗？')) return;
+        const done = () => showStatus('代码已复制到剪贴板');
+        const fail = () => showStatus('复制失败，请手动复制', true);
 
-            fetch('../api/scripts/delete/', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCSRFToken()
-                },
-                body: JSON.stringify({ id: currentScriptId })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    showStatus('删除成功！');
-                    setTimeout(() => window.location.href = '{% url "blog:script_list" %}', 500);
-                } else {
-                    showStatus('删除失败: ' + data.error, true);
-                }
-            })
-            .catch(error => {
-                showStatus('删除失败: ' + error.message, true);
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(content).then(done).catch(() => {
+                fallbackCopy(content) ? done() : fail();
             });
+        } else {
+            fallbackCopy(content) ? done() : fail();
+        }
+    }
+
+    function fallbackCopy(text) {
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(textarea);
+            return ok;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getCSRFToken() {
+        const cookies = document.cookie.split(';');
+        for (let cookie of cookies) {
+            const [name, value] = cookie.trim().split('=');
+            if (name === 'csrftoken') {
+                return decodeURIComponent(value);
+            }
+        }
+        return '';
+    }
+
+    function saveScript() {
+        const title = document.getElementById('scriptTitle').value.trim();
+        const content = editor.getValue();
+        const description = document.getElementById('scriptDescription').value.trim();
+
+        if (!title) {
+            showStatus('请输入脚本名称', true);
+            return;
         }
 
-        function getCSRFToken() {
-            const cookies = document.cookie.split(';');
-            for (let cookie of cookies) {
-                const [name, value] = cookie.trim().split('=');
-                if (name === 'csrftoken') {
-                    return decodeURIComponent(value);
-                }
-            }
-            return '';
-        }
+        fetch(URL_SCRIPT_SAVE, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCSRFToken()
+            },
+            body: JSON.stringify({
+                id: currentScriptId,
+                title: title,
+                content: content,
+                description: description
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                currentScriptId = data.script.id;
+                currentScriptSlug = data.script.slug;
+                window.history.pushState({}, '', loadUrl('edit', data.script.slug));
+                showStatus('保存成功！');
 
-        // 快捷键支持
-        document.addEventListener('keydown', function(e) {
-            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-                e.preventDefault();
-                saveScript();
+                setTimeout(() => location.reload(), 500);
+            } else {
+                showStatus('保存失败: ' + data.error, true);
             }
+        })
+        .catch(error => {
+            showStatus('保存失败: ' + error.message, true);
         });
-    </script>
-</body>
-</html>
+    }
+
+    function deleteScript() {
+        if (!currentScriptId) return;
+        if (!confirm('确定要删除这个脚本吗？')) return;
+
+        fetch(URL_SCRIPT_DELETE, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCSRFToken()
+            },
+            body: JSON.stringify({ id: currentScriptId })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showStatus('删除成功！');
+                setTimeout(() => window.location.href = '{% url "blog:script_list" %}', 500);
+            } else {
+                showStatus('删除失败: ' + data.error, true);
+            }
+        })
+        .catch(error => {
+            showStatus('删除失败: ' + error.message, true);
+        });
+    }
+
+    // 快捷键支持
+    document.addEventListener('keydown', function(e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            saveScript();
+        }
+    });
+</script>
+{% endblock %}

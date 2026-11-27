@@ -435,6 +435,25 @@
       color: var(--vp-c-brand-light);
     }
 
+    .icp-copy-btn {
+      margin-left: 6px;
+      padding: 0 6px;
+      font-size: 12px;
+      color: var(--vp-c-text-3);
+      background: transparent;
+      border: 1px solid var(--vp-c-border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+      vertical-align: middle;
+    }
+
+    .icp-copy-btn:hover {
+      color: var(--vp-c-brand);
+      border-color: var(--vp-c-brand-light);
+      background-color: var(--vp-c-bg-soft);
+    }
+
     .back-link {
       display: inline-flex;
       align-items: center;
@@ -492,10 +511,11 @@
       <div class="VPNavBarMenu">
         <a href="{% url 'blog:calendar_page' %}" class="VPNavBarMenuLink">万年历</a>
         <a href="{% url 'blog:chat_page' %}" class="VPNavBarMenuLink">AI 对话</a>
+        <a href="{% url 'blog:script_list' %}" class="VPNavBarMenuLink">Python 脚本</a>
         {% if categories %}
           <div class="VPFlyout" style="position: relative;">
             <button class="VPNavBarMenuLink" style="border: none; background: none; cursor: pointer; font: inherit;" id="category-dropdown-btn">
-              分组 <span style="font-size: 10px;">▼</span>
+              分组
             </button>
             <div id="category-dropdown" class="category-dropdown" style="display: none; position: absolute; top: 100%; left: 0; margin-top: 4px; background: var(--vp-c-bg); border: 1px solid var(--vp-c-border); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); min-width: 180px; z-index: 1000;">
               {% for category in categories %}
@@ -540,16 +560,18 @@
         <p>© {% now "Y" %} {{ SITE_NAME }}. All rights reserved.</p>
         <div style="display: flex; gap: 24px; justify-content: center; flex-wrap: wrap;">
           {% if ICP_INFO %}
-            <div class="icp-info">
+            <div class="icp-info" style="display: inline-flex; align-items: center;">
               <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">{{ ICP_INFO }}</a>
+              <button type="button" class="icp-copy-btn" data-copy-text="{{ ICP_INFO }}" title="复制备案号">复制</button>
             </div>
           {% endif %}
           {% if GOV_INFO %}
-            <div class="icp-info">
+            <div class="icp-info" style="display: inline-flex; align-items: center;">
               <a href="http://www.beian.gov.cn/" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 4px;">
                 <img src="https://www.beian.gov.cn/img/new/gongan.png" alt="公安备案" style="width: 16px; height: 16px;">
                 {{ GOV_INFO }}
               </a>
+              <button type="button" class="icp-copy-btn" data-copy-text="{{ GOV_INFO }}" title="复制备案号">复制</button>
             </div>
           {% endif %}
         </div>
@@ -603,6 +625,36 @@
           const isDark = html.classList.toggle('dark');
           localStorage.setItem('theme', isDark ? 'dark' : 'light');
         });
+      }
+
+      document.querySelectorAll('.icp-copy-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          const text = this.getAttribute('data-copy-text') || '';
+          const originalText = this.textContent;
+          const done = function() {
+            btn.textContent = '已复制';
+            setTimeout(function() { btn.textContent = originalText; }, 1500);
+          };
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(done).catch(function() {
+              fallbackCopy(text); done();
+            });
+          } else {
+            fallbackCopy(text);
+            done();
+          }
+        });
+      });
+
+      function fallbackCopy(text) {
+        const input = document.createElement('textarea');
+        input.value = text;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(input);
       }
     });
   </script>

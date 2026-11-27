@@ -52,4 +52,26 @@
       {% endfor %}
     </div>
   </section>
+
+  {% if scripts %}
+    <section style="margin-top: 48px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+        <h2 style="font-size: 24px; font-weight: 600; color: var(--vp-c-text-1); margin:0;">Python 脚本</h2>
+        <a href="{% url 'blog:script_list' %}" style="font-size:14px;color:var(--vp-c-brand);text-decoration:none;">查看全部 →</a>
+      </div>
+      <div class="categories-grid">
+        {% for s in scripts %}
+          <a href="{% url 'blog:script_edit' slug=s.slug %}" class="category-card">
+            <div class="category-card-title">{{ s.title }}</div>
+            <div class="category-card-meta">
+              更新于 {{ s.updated_at|date:"Y-m-d H:i" }}
+              {% if s.description %}
+                <br><span style="margin-top: 4px; display: block;">{{ s.description|truncatechars:60 }}</span>
+              {% endif %}
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
 {% endblock %}

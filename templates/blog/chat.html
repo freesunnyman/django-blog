@@ -121,6 +121,10 @@
     font-weight: 500;
   }
 
+  .new-chat-btn:hover {
+    opacity: 0.9;
+  }
+
   .session-list {
     display: flex;
     flex-direction: column;
@@ -131,7 +135,7 @@
     padding: 10px 12px;
     border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 0.15s, border-color 0.15s;
     border: 1px solid transparent;
     position: relative;
   }
@@ -146,6 +150,11 @@
     border-color: var(--vp-c-brand);
   }
 
+  .session-item.loading {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
   .session-title {
     font-size: 13px;
     font-weight: 500;
@@ -154,6 +163,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--vp-c-text-1);
+    padding-right: 18px;
   }
 
   .session-meta {
@@ -183,6 +193,13 @@
   .session-delete:hover {
     background: rgba(255, 0, 0, 0.1);
     color: #ff4d4f;
+  }
+
+  .no-sessions {
+    font-size: 12px;
+    color: var(--vp-c-text-3);
+    text-align: center;
+    padding: 12px 0;
   }
 
   .chat-container {
@@ -216,6 +233,36 @@
     border-radius: 12px;
   }
 
+  .load-more-wrap {
+    padding: 10px 20px 0;
+    background: var(--vp-c-bg);
+    border-left: 1px solid var(--vp-c-border);
+    border-right: 1px solid var(--vp-c-border);
+  }
+
+  .load-more-btn {
+    display: block;
+    width: 100%;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px dashed var(--vp-c-border);
+    background: transparent;
+    color: var(--vp-c-text-2);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .load-more-btn:hover {
+    border-color: var(--vp-c-brand);
+    color: var(--vp-c-brand);
+  }
+
+  .load-more-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
   .chat-messages {
     flex: 1;
     overflow-y: auto;
@@ -223,6 +270,7 @@
     background: var(--vp-c-bg);
     border-left: 1px solid var(--vp-c-border);
     border-right: 1px solid var(--vp-c-border);
+    overflow-anchor: none;
   }
 
   .welcome-message {
@@ -344,6 +392,29 @@
     margin-top: 6px;
   }
 
+  .messages-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 40px 0;
+    font-size: 13px;
+    color: var(--vp-c-text-3);
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--vp-c-border);
+    border-top-color: var(--vp-c-brand);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
   .chat-input-container {
     padding: 14px 20px;
     background: var(--vp-c-bg);
@@ -436,13 +507,31 @@
     text-align: center;
   }
 
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+    background: var(--vp-c-bg-soft);
+    border: 1px solid var(--vp-c-border);
+    color: var(--vp-c-text-1);
+    padding: 10px 18px;
+    border-radius: 10px;
+    font-size: 13px;
+    z-index: 2000;
+    max-width: 80vw;
+  }
+
   @media (max-width: 768px) {
     .chat-sidebar { display: none; }
     .welcome-prompts { grid-template-columns: 1fr; }
   }
 </style>
 
-<div class="chat-wrapper">
+<div class="chat-wrapper" id="chat-wrapper"
+     data-session-id="{{ session.session_id|default:'' }}"
+     data-has-more="{{ initial_has_more|yesno:'1,0' }}"
+     data-next-cursor="{{ initial_next_cursor|default:'' }}">
   <!-- 左侧面板 -->
   <div class="chat-sidebar">
     <!-- 模型提供商 -->
@@ -473,6 +562,10 @@
       <span class="model-badge" id="topbar-model">-</span>
     </div>
 
+    <div class="load-more-wrap">
+      <button id="load-more-btn" class="load-more-btn" style="display:none;">加载更早的消息</button>
+    </div>
+
     <div class="chat-messages" id="chat-messages">
       <div class="welcome-message" id="welcome-message">
         <div class="welcome-icon">🤖</div>
@@ -496,353 +589,98 @@
   </div>
 </div>
 
-<script>
-  let messages = [];
-  let abortController = null;
-  let currentSessionId = null;
-  let providers = {};
-  let currentProvider = '';
-  let currentModel = '';
+{{ initial_messages|json_script:"chat-initial-messages" }}
 
+<script>
+  const CHAT_BASE_URL = "{% url 'blog:chat_page' %}";
+  const CHAT_API_URL = "{% url 'blog:chat_api' %}";
+  const PROVIDERS_API_URL = "{% url 'blog:providers_api' %}";
+  const SESSIONS_API_URL = "{% url 'blog:chat_sessions_api' %}";
+  const DELETE_SESSION_URL = "{% url 'blog:chat_delete_session_api' %}";
+  const HISTORY_URL_TEMPLATE = "{% url 'blog:chat_history_api' session_id='__SESSION_ID__' %}";
+
+  const chatWrapper = document.getElementById('chat-wrapper');
   const chatMessages = document.getElementById('chat-messages');
   const chatInput = document.getElementById('chat-input');
   const sendBtn = document.getElementById('send-btn');
-  const welcomeMsg = document.getElementById('welcome-message');
+  const sessionList = document.getElementById('session-list');
+  const providerList = document.getElementById('provider-list');
+  const modelSelect = document.getElementById('model-select');
+  const loadMoreBtn = document.getElementById('load-more-btn');
 
-  // 加载可用模型提供商
-  async function loadProviders() {
-    try {
-      const res = await fetch("{% url 'blog:providers_api' %}");
-      const data = await res.json();
-      if (data.success) {
-        providers = data.providers || {};
-        renderProviders();
-        const keys = Object.keys(providers);
-        if (keys.length > 0) {
-          currentProvider = keys[0];
-          currentModel = providers[keys[0]].default_model;
-          renderProviders();
-          updateTopbar();
-        }
-      }
-    } catch (e) {
-      console.error("加载模型列表失败", e);
-    }
+  const TYPING_HTML = `
+    <div class="typing-indicator">
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+    </div>`;
+
+  // 运行时状态
+  let providers = {};
+  let currentProvider = '';
+  let currentModel = '';
+  let state = {
+    sessionId: chatWrapper.dataset.sessionId || null,
+    messages: [],
+    modelName: "{{ session.model_name|default:'' }}",
+    hasMore: chatWrapper.dataset.hasMore === '1',
+    nextCursor: chatWrapper.dataset.nextCursor || null,
+    loading: false,
+    streaming: false
+  };
+  // 已加载过的会话 -> 消息列表，重复点击历史记录时直接命中缓存
+  const historyCache = new Map();
+
+  let streamController = null;   // 流式对话请求
+  let historyController = null;  // 历史记录请求
+  let historyToken = 0;          // 丢弃过期的历史请求结果
+  let activeAssistantNode = null; // 当前正在流式输出的消息节点
+
+  const welcomeTemplate = (() => {
+    const node = document.getElementById('welcome-message');
+    return node ? node.cloneNode(true) : null;
+  })();
+
+  // ==================== 工具函数 ====================
+
+  function historyUrl(sessionId) {
+    return HISTORY_URL_TEMPLATE.replace('__SESSION_ID__', encodeURIComponent(sessionId));
   }
 
-  function renderProviders() {
-    const list = document.getElementById('provider-list');
-    const keys = Object.keys(providers);
-    if (keys.length === 0) {
-      list.innerHTML = '<div class="no-providers">暂无可用模型<br>请在 .env 中配置 API Key</div>';
-      document.getElementById('model-select-wrap').style.display = 'none';
-      return;
-    }
-    list.innerHTML = keys.map(k => `
-      <div class="provider-item ${k === currentProvider ? 'active' : ''}" onclick="selectProvider('${k}')">
-        <span class="provider-dot"></span>
-        ${providers[k].name}
-      </div>
-    `).join('');
-
-    const wrap = document.getElementById('model-select-wrap');
-    if (currentProvider && providers[currentProvider]) {
-      wrap.style.display = 'block';
-      const sel = document.getElementById('model-select');
-      sel.innerHTML = providers[currentProvider].models.map(m =>
-        `<option value="${m}" ${m === currentModel ? 'selected' : ''}>${m}</option>`
-      ).join('');
-    } else {
-      wrap.style.display = 'none';
-    }
-  }
-
-  function selectProvider(key) {
-    currentProvider = key;
-    currentModel = providers[key].default_model;
-    renderProviders();
-    updateTopbar();
-  }
-
-  function updateTopbar() {
-    document.getElementById('topbar-provider').textContent = providers[currentProvider]?.name || '未选择';
-    document.getElementById('topbar-model').textContent = currentModel;
-  }
-
-  document.getElementById('model-select')?.addEventListener('change', function() {
-    currentModel = this.value;
-    updateTopbar();
-  });
-
-  function setInput(text) {
-    chatInput.value = text;
-    chatInput.focus();
-  }
-
-  function addMessage(role, content, isTyping = false, modelName = null) {
-    if (welcomeMsg) {
-      welcomeMsg.remove();
-    }
-
-    const msgDiv = document.createElement('div');
-    msgDiv.className = `chat-message ${role}`;
-
-    const avatar = document.createElement('div');
-    avatar.className = 'chat-avatar';
-    avatar.textContent = role === 'user' ? '🧑' : '🤖';
-
-    const wrapper = document.createElement('div');
-    const contentDiv = document.createElement('div');
-    contentDiv.className = 'chat-content';
-
-    if (isTyping) {
-      contentDiv.innerHTML = `
-        <div class="typing-indicator">
-          <div class="typing-dot"></div>
-          <div class="typing-dot"></div>
-          <div class="typing-dot"></div>
-        </div>
-      `;
-      contentDiv.id = 'typing-message';
-    } else {
-      contentDiv.innerHTML = renderMarkdown(content);
-    }
-
-    wrapper.appendChild(contentDiv);
-
-    if (modelName && role === 'assistant') {
-      const metaDiv = document.createElement('div');
-      metaDiv.className = 'message-meta';
-      metaDiv.textContent = `模型: ${modelName}`;
-      wrapper.appendChild(metaDiv);
-    }
-
-    msgDiv.appendChild(avatar);
-    msgDiv.appendChild(wrapper);
-    chatMessages.appendChild(msgDiv);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
-
-    if (!isTyping) {
-      messages.push({ role, content });
-    }
-
-    return { msgDiv, contentDiv };
-  }
-
-  function removeTyping() {
-    const typing = document.getElementById('typing-message');
-    if (typing && typing.parentElement && typing.parentElement.parentElement) {
-      typing.parentElement.parentElement.remove();
-    }
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
   }
 
   function renderMarkdown(text) {
     if (!text) return '';
-    return text
+    return escapeHtml(text)
       .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre style="background:var(--vp-code-bg);color:#abb2bf;padding:12px;border-radius:8px;overflow-x:auto;margin:8px 0;font-size:13px;"><code>$2</code></pre>')
       .replace(/`([^`]+)`/g, '<code style="background:var(--vp-c-bg-soft);padding:2px 6px;border-radius:4px;font-size:13px;color:var(--vp-c-brand);">$1</code>')
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
       .replace(/\n/g, '<br/>');
   }
 
-  chatInput.addEventListener('input', function() {
-    this.style.height = 'auto';
-    this.style.height = Math.min(this.scrollHeight, 150) + 'px';
-  });
-
-  async function sendMessage() {
-    const input = chatInput.value.trim();
-    if (!input || !currentProvider) return;
-
-    if (abortController) {
-      abortController.abort();
+  // 拆分 <think> 思考段与正式回答，历史记录与流式输出共用同一套展示逻辑
+  function splitThinking(text) {
+    const raw = text || '';
+    const start = raw.indexOf('<think>');
+    const end = raw.indexOf('</think>');
+    if (start === -1) return { thinking: '', final: raw.trim() };
+    if (end === -1 || end < start) {
+      return { thinking: raw.slice(start + 7).trim(), final: '' };
     }
-
-    addMessage('user', input);
-    chatInput.value = '';
-    chatInput.style.height = 'auto';
-    sendBtn.disabled = true;
-
-    addMessage('assistant', '', true);
-
-    try {
-      abortController = new AbortController();
-
-      const response = await fetch('{% url "blog:chat_api" %}', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: messages,
-          input: input,
-          provider: currentProvider,
-          model: currentModel,
-          session_id: currentSessionId
-        }),
-        signal: abortController.signal
-      });
-
-      removeTyping();
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const { contentDiv } = addMessage('assistant', '', false, `${providers[currentProvider]?.name} / ${currentModel}`);
-      let fullContent = '';
-      let thinkingContent = '';
-      let finalContent = '';
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-
-      function renderContent() {
-        let html = '';
-        if (thinkingContent) {
-          html += `<div class="thinking-block"><span class="thinking-label"> 思考过程</span>${renderMarkdown(thinkingContent)}</div>`;
-        }
-        if (finalContent) {
-          html += renderMarkdown(finalContent);
-        }
-        if (html) {
-          contentDiv.innerHTML = html;
-        }
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-      }
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        for (const line of chunk.split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          const dataStr = line.slice(6).trim();
-          if (dataStr === '[DONE]') break;
-          try {
-            const data = JSON.parse(dataStr);
-
-            if (data.session_id && !currentSessionId) {
-              currentSessionId = data.session_id;
-              history.replaceState(null, '', '{% url "blog:chat_page" %}' + currentSessionId + '/');
-              loadSessions();
-            }
-
-            if (data.error) {
-              contentDiv.textContent = '出错了: ' + data.error;
-              break;
-            }
-
-            const content = data.choices?.[0]?.delta?.content || '';
-            if (content) {
-              fullContent += content;
-
-              let newThinking = '';
-              let newFinal = '';
-
-              const thinkStart = fullContent.indexOf('<think>');
-              const thinkEnd = fullContent.indexOf('</think>');
-
-              if (thinkStart !== -1) {
-                if (thinkEnd !== -1) {
-                  newThinking = fullContent.slice(thinkStart + 7, thinkEnd).trim();
-                  newFinal = fullContent.slice(thinkEnd + 8).trim();
-                } else {
-                  newThinking = fullContent.slice(thinkStart + 7).trim();
-                }
-              } else {
-                newFinal = fullContent.trim();
-              }
-
-              thinkingContent = newThinking;
-              finalContent = newFinal;
-              renderContent();
-            }
-          } catch (e) {
-            continue;
-          }
-        }
-      }
-
-      messages.push({ role: 'assistant', content: fullContent });
-
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        removeTyping();
-        addMessage('assistant', '请求失败: ' + err.message);
-      }
-    } finally {
-      abortController = null;
-      sendBtn.disabled = false;
-      chatInput.focus();
-    }
+    return {
+      thinking: raw.slice(start + 7, end).trim(),
+      final: raw.slice(end + 8).trim()
+    };
   }
 
-  chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  });
-
-  chatInput.focus();
-
-  function newChat() {
-    window.location.href = "{% url 'blog:chat_page' %}";
-  }
-
-  async function loadSessions() {
-    try {
-      const res = await fetch("{% url 'blog:chat_sessions_api' %}");
-      const data = await res.json();
-      if (data.success) {
-        renderSessions(data.sessions);
-      }
-    } catch (e) {
-      console.error("加载会话失败", e);
-    }
-  }
-
-  function renderSessions(sessions) {
-    const list = document.getElementById("session-list");
-    list.innerHTML = sessions.map(s => `
-      <div class="session-item ${s.id === currentSessionId ? 'active' : ''}" onclick="loadSession('${s.id}')">
-        <button class="session-delete" onclick="event.stopPropagation(); deleteSession('${s.id}')">×</button>
-        <div class="session-title">${escapeHtml(s.title)}</div>
-        <div class="session-meta">${s.model || '未设置'} · ${formatDate(s.updated_at)}</div>
-      </div>
-    `).join("");
-  }
-
-  async function loadSession(sessionId) {
-    window.location.href = `{% url 'blog:chat_page' %}` + sessionId + "/";
-  }
-
-  async function deleteSession(sessionId) {
-    if (!confirm("确定要删除这个会话吗？")) return;
-    try {
-      const res = await fetch("{% url 'blog:chat_delete_session_api' %}", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId })
-      });
-      const data = await res.json();
-      if (data.success) {
-        if (sessionId === currentSessionId) {
-          newChat();
-        } else {
-          loadSessions();
-        }
-      }
-    } catch (e) {
-      console.error("删除会话失败", e);
-    }
-  }
-
-  function escapeHtml(text) {
-    const div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML;
+  function renderThinking(thinking) {
+    if (!thinking) return '';
+    return `<div class="thinking-block"><span class="thinking-label">思考过程</span>${renderMarkdown(thinking)}</div>`;
   }
 
   function formatDate(isoStr) {
@@ -855,18 +693,641 @@
     return d.toLocaleDateString("zh-CN");
   }
 
-  {% if session %}
-  currentSessionId = "{{ session.session_id }}";
-  {% endif %}
-
-  {% if initial_messages %}
-  messages = {{ initial_messages|safe }};
-  for (const msg of messages) {
-    addMessage(msg.role, msg.content, false, {% if session %}"{{ session.model_name }}"{% else %}null{% endif %});
+  let toastTimer = null;
+  function showToast(message) {
+    let toast = document.querySelector('.toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'toast';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.remove(), 3000);
   }
-  {% endif %}
 
-  loadProviders();
-  loadSessions();
+  // ==================== 滚动 ====================
+
+  function isNearBottom() {
+    return chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 120;
+  }
+
+  function scrollToBottom(force = false) {
+    if (!force && !isNearBottom()) return;
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  // ==================== 消息渲染 ====================
+
+  function createMessageNode(role) {
+    const node = document.createElement('div');
+    node.className = `chat-message ${role}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'chat-avatar';
+    avatar.textContent = role === 'user' ? '🧑' : '🤖';
+
+    const wrapper = document.createElement('div');
+    const content = document.createElement('div');
+    content.className = 'chat-content';
+    wrapper.appendChild(content);
+
+    node.appendChild(avatar);
+    node.appendChild(wrapper);
+    return { node, wrapper, content };
+  }
+
+  function buildMessageNode(msg, modelName) {
+    const role = msg.role === 'user' ? 'user' : 'assistant';
+    const parts = splitThinking(msg.content || '');
+    const { node, wrapper, content } = createMessageNode(role);
+    content.innerHTML = renderThinking(parts.thinking) + renderMarkdown(parts.final);
+
+    if (role === 'assistant' && modelName) {
+      const meta = document.createElement('div');
+      meta.className = 'message-meta';
+      meta.textContent = `模型: ${modelName}`;
+      wrapper.appendChild(meta);
+    }
+    return node;
+  }
+
+  // 一次性构建整批消息再插入 DOM，避免逐条插入引发的反复重排
+  function renderMessages(messages, modelName, prepend = false) {
+    if (!messages || !messages.length) return;
+    removeWelcome();
+    const fragment = document.createDocumentFragment();
+    messages.forEach(msg => fragment.appendChild(buildMessageNode(msg, modelName)));
+
+    if (prepend) {
+      const prevHeight = chatMessages.scrollHeight;
+      const prevTop = chatMessages.scrollTop;
+      chatMessages.insertBefore(fragment, chatMessages.firstChild);
+      chatMessages.scrollTop = prevTop + (chatMessages.scrollHeight - prevHeight);
+    } else {
+      chatMessages.appendChild(fragment);
+      scrollToBottom(true);
+    }
+  }
+
+  function removeWelcome() {
+    const node = document.getElementById('welcome-message');
+    if (node) node.remove();
+  }
+
+  function showWelcome() {
+    if (welcomeTemplate) chatMessages.appendChild(welcomeTemplate.cloneNode(true));
+  }
+
+  function clearMessages() {
+    chatMessages.innerHTML = '';
+  }
+
+  function showMessagesLoading() {
+    if (document.getElementById('messages-loading')) return;
+    const el = document.createElement('div');
+    el.id = 'messages-loading';
+    el.className = 'messages-loading';
+    el.innerHTML = '<span class="spinner"></span> 正在加载对话记录...';
+    chatMessages.appendChild(el);
+  }
+
+  function hideMessagesLoading() {
+    const el = document.getElementById('messages-loading');
+    if (el) el.remove();
+  }
+
+  // ==================== 模型提供商 ====================
+
+  async function loadProviders() {
+    try {
+      const res = await fetch(PROVIDERS_API_URL);
+      const data = await res.json();
+      if (data.success) {
+        providers = data.providers || {};
+        const keys = Object.keys(providers);
+        if (keys.length > 0 && !currentProvider) {
+          currentProvider = keys[0];
+          currentModel = providers[keys[0]].default_model;
+        }
+        renderProviders();
+        updateTopbar();
+      }
+    } catch (e) {
+      console.error("加载模型列表失败", e);
+    }
+  }
+
+  function renderProviders() {
+    const keys = Object.keys(providers);
+    if (keys.length === 0) {
+      providerList.innerHTML = '<div class="no-providers">暂无可用模型<br>请在 .env 中配置 API Key</div>';
+      document.getElementById('model-select-wrap').style.display = 'none';
+      return;
+    }
+    providerList.innerHTML = keys.map(k => `
+      <div class="provider-item ${k === currentProvider ? 'active' : ''}" data-provider="${escapeHtml(k)}">
+        <span class="provider-dot"></span>
+        ${escapeHtml(providers[k].name)}
+      </div>
+    `).join('');
+
+    const wrap = document.getElementById('model-select-wrap');
+    if (currentProvider && providers[currentProvider]) {
+      wrap.style.display = 'block';
+      modelSelect.innerHTML = providers[currentProvider].models.map(m =>
+        `<option value="${escapeHtml(m)}" ${m === currentModel ? 'selected' : ''}>${escapeHtml(m)}</option>`
+      ).join('');
+    } else {
+      wrap.style.display = 'none';
+    }
+  }
+
+  function selectProvider(key) {
+    if (!providers[key]) return;
+    currentProvider = key;
+    currentModel = providers[key].default_model;
+    renderProviders();
+    updateTopbar();
+  }
+
+  function updateTopbar() {
+    document.getElementById('topbar-provider').textContent = providers[currentProvider]?.name || '未选择';
+    document.getElementById('topbar-model').textContent = currentModel;
+  }
+
+  providerList.addEventListener('click', (e) => {
+    const item = e.target.closest('.provider-item');
+    if (item) selectProvider(item.dataset.provider);
+  });
+
+  modelSelect.addEventListener('change', function() {
+    currentModel = this.value;
+    updateTopbar();
+  });
+
+  // 打开历史会话时恢复该会话使用的模型
+  function applySessionModel(modelName) {
+    if (!modelName) return;
+    const idx = modelName.indexOf('/');
+    if (idx === -1) return;
+    const providerKey = modelName.slice(0, idx);
+    if (!providers[providerKey]) return;
+    currentProvider = providerKey;
+    currentModel = modelName.slice(idx + 1);
+    renderProviders();
+    updateTopbar();
+  }
+
+  function setInput(text) {
+    chatInput.value = text;
+    chatInput.focus();
+  }
+
+  // ==================== 会话历史列表 ====================
+
+  async function loadSessions() {
+    try {
+      const res = await fetch(SESSIONS_API_URL);
+      const data = await res.json();
+      if (data.success) renderSessions(data.sessions || []);
+    } catch (e) {
+      console.error("加载会话失败", e);
+    }
+  }
+
+  function buildSessionItem(session) {
+    const item = document.createElement('div');
+    item.className = 'session-item' + (session.id === state.sessionId ? ' active' : '');
+    item.dataset.sessionId = session.id;
+
+    const del = document.createElement('button');
+    del.className = 'session-delete';
+    del.dataset.sessionId = session.id;
+    del.title = '删除会话';
+    del.textContent = '×';
+
+    const title = document.createElement('div');
+    title.className = 'session-title';
+    title.textContent = session.title || '新对话';
+
+    const meta = document.createElement('div');
+    meta.className = 'session-meta';
+    meta.textContent = `${session.model || '未设置'} · ${formatDate(session.updated_at)}`;
+
+    item.appendChild(del);
+    item.appendChild(title);
+    item.appendChild(meta);
+    return item;
+  }
+
+  function renderSessions(sessions) {
+    sessionList.innerHTML = '';
+    if (!sessions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'no-sessions';
+      empty.textContent = '暂无历史记录';
+      sessionList.appendChild(empty);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    sessions.forEach(s => fragment.appendChild(buildSessionItem(s)));
+    sessionList.appendChild(fragment);
+  }
+
+  function updateActiveSession() {
+    sessionList.querySelectorAll('.session-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.sessionId === state.sessionId);
+    });
+  }
+
+  function upsertSessionItem(session, moveToTop = false) {
+    const existing = sessionList.querySelector(`.session-item[data-session-id="${session.id}"]`);
+    if (existing) existing.remove();
+    const empty = sessionList.querySelector('.no-sessions');
+    if (empty) empty.remove();
+    const item = buildSessionItem(session);
+    if (moveToTop) {
+      sessionList.insertBefore(item, sessionList.firstChild);
+    } else {
+      sessionList.appendChild(item);
+    }
+    updateActiveSession();
+  }
+
+  sessionList.addEventListener('click', (e) => {
+    const del = e.target.closest('.session-delete');
+    if (del) {
+      e.stopPropagation();
+      deleteSession(del.dataset.sessionId);
+      return;
+    }
+    const item = e.target.closest('.session-item');
+    if (item) loadSession(item.dataset.sessionId);
+  });
+
+  // ==================== 会话加载（无刷新切换） ====================
+
+  function applySession(sessionId, messages, hasMore, nextCursor, modelName) {
+    state.sessionId = sessionId;
+    state.messages = messages || [];
+    state.modelName = modelName || '';
+    state.hasMore = !!hasMore;
+    state.nextCursor = nextCursor || null;
+    chatWrapper.dataset.sessionId = sessionId || '';
+
+    clearMessages();
+    loadMoreBtn.style.display = state.hasMore ? 'block' : 'none';
+    loadMoreBtn.dataset.sessionId = sessionId;
+    loadMoreBtn.dataset.cursor = state.nextCursor || '';
+
+    if (state.messages.length) {
+      renderMessages(state.messages, modelName);
+    } else {
+      showWelcome();
+    }
+    updateActiveSession();
+    applySessionModel(modelName);
+  }
+
+  async function loadSession(sessionId, options = {}) {
+    if (!sessionId) return;
+    const { push = true, force = false } = options;
+
+    abortStream();
+
+    const cached = historyCache.get(sessionId);
+    if (cached && !force && cached.complete) {
+      applySession(sessionId, cached.messages, false, null, cached.model);
+      if (push) pushSessionUrl(sessionId);
+      return;
+    }
+
+    if (historyController) historyController.abort();
+    const controller = new AbortController();
+    historyController = controller;
+    const token = ++historyToken;
+
+    state.loading = true;
+    sessionList.querySelectorAll('.session-item').forEach(el => {
+      el.classList.toggle('loading', el.dataset.sessionId === sessionId);
+    });
+    showMessagesLoading();
+
+    try {
+      const res = await fetch(historyUrl(sessionId), { signal: controller.signal });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      if (token !== historyToken) return;
+
+      const modelName = data.session ? data.session.model : '';
+      historyCache.set(sessionId, {
+        messages: data.messages,
+        model: modelName,
+        complete: !data.has_more
+      });
+      applySession(sessionId, data.messages, data.has_more, data.next_cursor, modelName);
+      if (push) pushSessionUrl(sessionId);
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      console.error('加载历史记录失败', e);
+      showToast('加载历史记录失败：' + e.message);
+      clearMessages();
+      showWelcome();
+    } finally {
+      if (token === historyToken) {
+        state.loading = false;
+        historyController = null;
+        hideMessagesLoading();
+        sessionList.querySelectorAll('.session-item').forEach(el => el.classList.remove('loading'));
+      }
+    }
+  }
+
+  async function loadOlderMessages() {
+    if (!state.sessionId || !state.nextCursor || state.loading) return;
+    loadMoreBtn.disabled = true;
+    const token = ++historyToken;
+    try {
+      const url = `${historyUrl(state.sessionId)}?before=${encodeURIComponent(state.nextCursor)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      if (token !== historyToken) return;
+
+      renderMessages(data.messages, state.modelName, true);
+      state.messages = data.messages.concat(state.messages);
+      state.hasMore = !!data.has_more;
+      state.nextCursor = data.next_cursor;
+      loadMoreBtn.dataset.cursor = state.nextCursor || '';
+      loadMoreBtn.style.display = state.hasMore ? 'block' : 'none';
+
+      const cached = historyCache.get(state.sessionId);
+      if (cached) {
+        cached.messages = data.messages.concat(cached.messages);
+        cached.complete = !data.has_more;
+      }
+    } catch (e) {
+      console.error('加载更早消息失败', e);
+      showToast('加载更早消息失败：' + e.message);
+    } finally {
+      loadMoreBtn.disabled = false;
+    }
+  }
+
+  loadMoreBtn.addEventListener('click', loadOlderMessages);
+
+  // ==================== 路由（History API） ====================
+
+  function pushSessionUrl(sessionId) {
+    const url = sessionId ? `${CHAT_BASE_URL}${sessionId}/` : CHAT_BASE_URL;
+    if (window.location.pathname !== url) {
+      history.pushState({ sessionId }, '', url);
+    }
+  }
+
+  function sessionIdFromUrl() {
+    const parts = window.location.pathname.replace(/\/+$/, '').split('/');
+    const last = parts[parts.length - 1];
+    return last && last !== 'chat' ? last : null;
+  }
+
+  window.addEventListener('popstate', (e) => {
+    const sessionId = (e.state && e.state.sessionId) || sessionIdFromUrl();
+    if (sessionId === state.sessionId) return;
+    if (sessionId) {
+      loadSession(sessionId, { push: false });
+    } else {
+      abortStream();
+      state.sessionId = null;
+      state.messages = [];
+      state.hasMore = false;
+      state.nextCursor = null;
+      chatWrapper.dataset.sessionId = '';
+      clearMessages();
+      showWelcome();
+      loadMoreBtn.style.display = 'none';
+      updateActiveSession();
+    }
+  });
+
+  function newChat() {
+    abortStream();
+    state.sessionId = null;
+    state.messages = [];
+    state.hasMore = false;
+    state.nextCursor = null;
+    chatWrapper.dataset.sessionId = '';
+    clearMessages();
+    showWelcome();
+    loadMoreBtn.style.display = 'none';
+    if (window.location.pathname !== CHAT_BASE_URL) {
+      history.pushState({ sessionId: null }, '', CHAT_BASE_URL);
+    }
+    updateActiveSession();
+    chatInput.focus();
+  }
+
+  // ==================== 对话 ====================
+
+  function abortStream() {
+    if (streamController) {
+      streamController.abort();
+      streamController = null;
+      state.streaming = false;
+      sendBtn.disabled = false;
+      // 切换会话时清掉还在转圈的占位消息
+      if (activeAssistantNode && activeAssistantNode.isConnected) {
+        activeAssistantNode.remove();
+      }
+      activeAssistantNode = null;
+    }
+  }
+
+  async function sendMessage() {
+    const input = chatInput.value.trim();
+    if (!input || !currentProvider || state.streaming || state.loading) return;
+
+    const baseMessageCount = state.messages.length;
+
+    // 用户消息立即上屏
+    removeWelcome();
+    const userNode = createMessageNode('user');
+    userNode.content.textContent = input;
+    chatMessages.appendChild(userNode.node);
+    state.messages.push({ role: 'user', content: input });
+
+    chatInput.value = '';
+    chatInput.style.height = 'auto';
+    sendBtn.disabled = true;
+    state.streaming = true;
+
+    const assistant = createMessageNode('assistant');
+    assistant.content.innerHTML = TYPING_HTML;
+    chatMessages.appendChild(assistant.node);
+    activeAssistantNode = assistant.node;
+    scrollToBottom(true);
+
+    let fullContent = '';
+    let started = false;
+    let renderScheduled = false;
+
+    const paint = () => {
+      if (renderScheduled) return;
+      renderScheduled = true;
+      requestAnimationFrame(() => {
+        renderScheduled = false;
+        const parts = splitThinking(fullContent);
+        assistant.content.innerHTML = renderThinking(parts.thinking) + renderMarkdown(parts.final);
+        scrollToBottom();
+      });
+    };
+
+    streamController = new AbortController();
+    try {
+      const response = await fetch(CHAT_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: input,
+          provider: currentProvider,
+          model: currentModel,
+          session_id: state.sessionId
+        }),
+        signal: streamController.signal
+      });
+
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const handleEvent = (payload) => {
+        if (payload === '[DONE]') return;
+        let data;
+        try {
+          data = JSON.parse(payload);
+        } catch (e) {
+          return;
+        }
+
+        if (data.session_id && !state.sessionId) {
+          state.sessionId = data.session_id;
+          chatWrapper.dataset.sessionId = state.sessionId;
+          history.replaceState({ sessionId: state.sessionId }, '', `${CHAT_BASE_URL}${state.sessionId}/`);
+          upsertSessionItem({
+            id: state.sessionId,
+            title: input.slice(0, 30) + (input.length > 30 ? '...' : ''),
+            model: `${currentProvider}/${currentModel}`,
+            updated_at: new Date().toISOString()
+          }, true);
+        }
+
+        if (data.error) {
+          assistant.content.textContent = '出错了: ' + data.error;
+          return;
+        }
+
+        const content = data.choices?.[0]?.delta?.content || '';
+        if (!content) return;
+        fullContent += content;
+        if (!started) {
+          started = true;
+          assistant.content.innerHTML = '';
+        }
+        paint();
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let index;
+        // 按行切分 SSE，保留半行到下一片，避免跨包截断导致内容丢失
+        while ((index = buffer.indexOf('\n')) !== -1) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (line.startsWith('data:')) handleEvent(line.slice(5).trim());
+        }
+      }
+
+      const parts = splitThinking(fullContent);
+      assistant.content.innerHTML = renderThinking(parts.thinking) + renderMarkdown(parts.final);
+      state.messages.push({ role: 'assistant', content: fullContent });
+
+      const cached = historyCache.get(state.sessionId);
+      if (cached) {
+        cached.messages = cached.messages.concat(state.messages.slice(baseMessageCount));
+        cached.complete = true;
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        assistant.content.textContent = '请求失败: ' + err.message;
+        showToast('请求失败：' + err.message);
+      }
+    } finally {
+      streamController = null;
+      state.streaming = false;
+      activeAssistantNode = null;
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  chatInput.addEventListener('input', function() {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 150) + 'px';
+  });
+
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  async function deleteSession(sessionId) {
+    if (!confirm("确定要删除这个会话吗？")) return;
+    try {
+      const res = await fetch(DELETE_SESSION_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        historyCache.delete(sessionId);
+        const item = sessionList.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+        if (item) item.remove();
+        if (sessionId === state.sessionId) {
+          newChat();
+        }
+      }
+    } catch (e) {
+      console.error("删除会话失败", e);
+      showToast('删除会话失败：' + e.message);
+    }
+  }
+
+  // ==================== 初始化 ====================
+
+  (function init() {
+    const initial = JSON.parse(document.getElementById('chat-initial-messages')?.textContent || '[]');
+    if (initial.length) {
+      renderMessages(initial, state.modelName);
+      state.messages = initial;
+    }
+    if (state.sessionId) {
+      historyCache.set(state.sessionId, {
+        messages: initial,
+        model: state.modelName,
+        complete: !state.hasMore
+      });
+    }
+    loadProviders();
+    loadSessions();
+    chatInput.focus();
+  })();
 </script>
 {% endblock %}

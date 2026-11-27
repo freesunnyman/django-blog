@@ -34,6 +34,7 @@ class PostListView(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["categories"] = Category.objects.all()
+        context["scripts"] = Script.objects.all().order_by("-updated_at")[:8]
         return context
 
 
@@ -166,18 +167,56 @@ def delete_script(request):
 
 # ==================== 聊天 Agent (多模型) ====================
 
+# 单页最多渲染/请求的消息条数，超出部分通过“加载更早消息”按需拉取
+CHAT_PAGE_MESSAGE_LIMIT = 50
+CHAT_HISTORY_MAX_LIMIT = 200
+# 送入模型的上下文最大条数（约 30 轮），避免长会话请求体与推理耗时无限增长
+CHAT_CONTEXT_MAX_MESSAGES = 60
+
+
+def _chat_message_payload(message):
+    """消息序列化，统一前端字段口径"""
+    return {
+        "id": message.id,
+        "role": message.role,
+        "content": message.content,
+        "created_at": message.created_at.isoformat(),
+    }
+
+
+def _build_context(session):
+    """以数据库中的会话消息作为模型上下文（服务端权威，避免客户端重复上传历史）"""
+    history = list(session.messages.order_by("id").values("role", "content"))
+    if len(history) > CHAT_CONTEXT_MAX_MESSAGES:
+        history = history[-CHAT_CONTEXT_MAX_MESSAGES:]
+        # 上下文从用户消息开始，避免出现“助手先说话”的非法序列
+        while history and history[0]["role"] != "user":
+            history.pop(0)
+    return [{"role": "system", "content": SYSTEM_PROMPT}] + history
+
+
 def chat_page(request, session_id=None):
-    """聊天页面"""
+    """聊天页面骨架（消息随页面一起下发，长会话只取最近一段）"""
     session = None
-    messages = []
+    initial_messages = []
+    initial_has_more = False
+    initial_next_cursor = None
+
     if session_id:
         session = get_object_or_404(ChatSession, session_id=session_id)
-        messages = list(session.messages.values("role", "content"))
+        rows = list(session.messages.order_by("-id")[:CHAT_PAGE_MESSAGE_LIMIT])
+        rows.reverse()
+        initial_messages = [_chat_message_payload(m) for m in rows]
+        initial_has_more = session.messages.count() > len(rows)
+        if rows:
+            initial_next_cursor = rows[0].id
 
     context = {
         "categories": Category.objects.all(),
         "session": session,
-        "initial_messages": messages,
+        "initial_messages": initial_messages,
+        "initial_has_more": initial_has_more,
+        "initial_next_cursor": initial_next_cursor,
     }
     return render(request, "blog/chat.html", context)
 
@@ -185,16 +224,19 @@ def chat_page(request, session_id=None):
 @csrf_exempt
 @require_http_methods(["POST"])
 def chat_api(request):
-    """聊天 API - 流式输出 (OpenAI 兼容多模型版本)"""
+    """聊天 API - 流式输出 (OpenAI 兼容多模型版本)
+
+    客户端只提交本轮输入，历史上下文由服务端从数据库读取，
+    避免每次请求都上传整段对话（长会话下请求体与前端序列化都会明显变慢）。
+    """
     try:
         data = json.loads(request.body)
-        messages = data.get("messages", [])
-        user_input = data.get("input", "")
+        user_input = (data.get("input") or "").strip()
         provider_key = data.get("provider")
         model = data.get("model")
         session_id = data.get("session_id")
 
-        if not user_input and not messages:
+        if not user_input:
             return JsonResponse({"success": False, "error": "输入不能为空"}, status=400)
 
         if not provider_key:
@@ -218,28 +260,25 @@ def chat_api(request):
             )
             session_id = session.session_id
 
+        # 用户消息先落库，随后的上下文统一从库里取，保证前后端一致
         ChatMessage.objects.create(session=session, role="user", content=user_input)
-
-        # 构建 API 消息
-        api_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        for msg in messages:
-            api_messages.append({"role": msg["role"], "content": msg["content"]})
-        api_messages.append({"role": "user", "content": user_input})
+        api_messages = _build_context(session)
 
         def generate():
+            chunks = []
             try:
                 yield f"data: {{\"session_id\": \"{session_id}\"}}\n\n"
                 response = client.chat.completions.create(
                     model=model_name, messages=api_messages, stream=True,
                 )
-                full_content = []
                 for chunk in response:
-                    delta = chunk.choices[0].delta if chunk.choices else None
+                    choices = getattr(chunk, "choices", None)
+                    delta = choices[0].delta if choices else None
                     content = delta.content if delta and delta.content else ""
-                    finish_reason = chunk.choices[0].finish_reason if chunk.choices else None
+                    finish_reason = choices[0].finish_reason if choices else None
 
                     if content:
-                        full_content.append(content)
+                        chunks.append(content)
 
                     chunk_data = {
                         "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
@@ -256,14 +295,17 @@ def chat_api(request):
                     yield f"data: {json.dumps(chunk_data, ensure_ascii=False)}\n\n"
                     if finish_reason:
                         yield "data: [DONE]\n\n"
-
-                final_content = "".join(full_content)
-                ChatMessage.objects.create(session=session, role="assistant", content=final_content)
-                session.title = user_input[:30] + ("..." if len(user_input) > 30 else "")
-                session.save()
+                        break
 
             except Exception as e:
                 yield f"data: {{\"error\": {json.dumps(str(e))}}}\n\n"
+            finally:
+                # 正常结束、报错或客户端中断都保存已生成内容，历史记录才不会缺段
+                final_content = "".join(chunks)
+                if final_content:
+                    ChatMessage.objects.create(session=session, role="assistant", content=final_content)
+                    session.title = user_input[:30] + ("..." if len(user_input) > 30 else "")
+                    session.save(update_fields=["title", "updated_at"])
 
         return StreamingHttpResponse(
             generate(),
@@ -308,9 +350,30 @@ def chat_sessions_api(request):
 @csrf_exempt
 @require_http_methods(["GET"])
 def chat_history_api(request, session_id):
-    """获取指定会话的历史消息"""
+    """获取指定会话的历史消息（游标分页，可按需加载更早的消息）"""
     session = get_object_or_404(ChatSession, session_id=session_id)
-    messages = session.messages.all().order_by("created_at")
+
+    try:
+        limit = int(request.GET.get("limit", CHAT_PAGE_MESSAGE_LIMIT))
+    except (TypeError, ValueError):
+        limit = CHAT_PAGE_MESSAGE_LIMIT
+    limit = max(1, min(limit, CHAT_HISTORY_MAX_LIMIT))
+
+    queryset = session.messages.all()
+    before = request.GET.get("before")
+    if before:
+        try:
+            queryset = queryset.filter(id__lt=int(before))
+        except (TypeError, ValueError):
+            pass
+
+    rows = list(queryset.order_by("-id")[:limit])
+    rows.reverse()
+
+    has_more = False
+    if rows:
+        has_more = session.messages.filter(id__lt=rows[0].id).exists()
+
     return JsonResponse({
         "success": True,
         "session": {
@@ -318,14 +381,10 @@ def chat_history_api(request, session_id):
             "title": session.title,
             "model": session.model_name
         },
-        "messages": [
-            {
-                "role": m.role,
-                "content": m.content,
-                "created_at": m.created_at.isoformat()
-            }
-            for m in messages
-        ]
+        "messages": [_chat_message_payload(m) for m in rows],
+        "total": session.messages.count(),
+        "has_more": has_more,
+        "next_cursor": rows[0].id if rows else None,
     })
 
 
