@@ -207,3 +207,10 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# macOS
+.DS_Store
+
+# 本地备份与本地工具副本
+.backup/
+deploy-django-blog-skill/
